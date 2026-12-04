@@ -53,14 +53,16 @@ jobs:
           printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=../upload-keystore.jks\n' "$KS_PASS" "$KEY_PASS" "$KEY_ALIAS" > android/key.properties
           python3 tool/apply_signing.py
 
+      - name: Read app version
+        run: echo "APP_VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')" >> $GITHUB_ENV
       - run: flutter pub get
       - name: App icon
         run: dart run flutter_launcher_icons
 
       - name: Build signed app bundle and APK
         run: |
-          flutter build appbundle --release --build-number=${{ github.run_number }}
-          flutter build apk --release --build-number=${{ github.run_number }}
+          flutter build appbundle --release --dart-define=APP_VERSION=$APP_VERSION --build-number=${{ github.run_number }}
+          flutter build apk --release --dart-define=APP_VERSION=$APP_VERSION --build-number=${{ github.run_number }}
 
       - name: Show who signed the bundle (must NOT say "Android Debug")
         run: keytool -printcert -jarfile build/app/outputs/bundle/release/app-release.aab | head -8

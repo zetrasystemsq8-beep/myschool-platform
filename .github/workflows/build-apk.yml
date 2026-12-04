@@ -39,10 +39,12 @@ jobs:
           sed -i 's|<application|<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <application|' $M
           python3 tool/prepare_android.py
 
+      - name: Read app version
+        run: echo "APP_VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')" >> $GITHUB_ENV
       - run: flutter pub get
       - name: App icon
         run: dart run flutter_launcher_icons
-      - run: flutter build apk --release
+      - run: flutter build apk --release --dart-define=APP_VERSION=$APP_VERSION
 
       - uses: actions/upload-artifact@v4
         with:

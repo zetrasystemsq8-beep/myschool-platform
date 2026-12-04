@@ -29,7 +29,7 @@ select is((select count(*)::int from pg_class c join pg_namespace n on n.oid = c
   'every view applies the caller''s own permissions');
 select is((select array_agg(p.proname::text order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where n.nspname = 'myschool' and has_function_privilege('anon', p.oid, 'execute')),
-  array['get_public_school', 'search_schools'], 'anonymous visitors can only run the two public school-search functions');
+  array['get_app_config', 'get_public_school', 'search_schools'], 'anonymous visitors can only run the public school-search and app-status functions');
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where n.nspname = 'ms_private' and has_function_privilege('anon', p.oid, 'execute')), 0,
   'anonymous visitors can run none of the private helper functions');

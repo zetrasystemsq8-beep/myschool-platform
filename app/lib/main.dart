@@ -7,6 +7,7 @@ import 'config.dart';
 import 'data/app_settings.dart';
 import 'data/push_service.dart';
 import 'screens/splash_screen.dart';
+import 'widgets/app_status_gate.dart';
 import 'theme/app_theme.dart';
 
 void main() {
@@ -38,6 +39,7 @@ class MySchoolApp extends StatelessWidget {
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,
         themeMode: mode,
+        builder: (context, child) => AppStatusGate(child: child ?? const SizedBox.shrink()),
         home: const SplashScreen(),
       ),
     );
