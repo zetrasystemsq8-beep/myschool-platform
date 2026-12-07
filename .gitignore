@@ -13,3 +13,6 @@ node_modules/
 *.zip
 .DS_Store
 *.log
+*.jks
+*.b64
+key.properties

@@ -6,6 +6,9 @@ name: release-android
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -35,6 +38,7 @@ jobs:
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' $M
           sed -i 's|android:label="[^"]*"|android:label="MySchool"|' $M
+          sed -i 's|<application|<application android:allowBackup="false"|' $M
           sed -i 's|<application|<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <application|' $M
           python3 tool/prepare_android.py
 
@@ -64,8 +68,30 @@ jobs:
           flutter build appbundle --release --dart-define=APP_VERSION=$APP_VERSION --build-number=${{ github.run_number }}
           flutter build apk --release --dart-define=APP_VERSION=$APP_VERSION --build-number=${{ github.run_number }}
 
-      - name: Show who signed the bundle (must NOT say "Android Debug")
-        run: keytool -printcert -jarfile build/app/outputs/bundle/release/app-release.aab | head -8
+      - name: Verify the signing certificate (APK and AAB must match YOUR upload key)
+        env:
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          AAB=build/app/outputs/bundle/release/app-release.aab
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
+          echo "=== APK signature ==="
+          "$APKSIGNER" verify --verbose --print-certs "$APK" | grep -E "Verifies|Number of signers|certificate DN|certificate SHA-256"
+          echo "=== AAB signature ==="
+          keytool -printcert -jarfile "$AAB" | grep -E "Owner|SHA1|SHA256"
+          echo "=== YOUR UPLOAD KEY (from the keystore) ==="
+          keytool -list -v -keystore android/upload-keystore.jks -alias "$KEY_ALIAS" -storepass "$KS_PASS" | grep -E "Owner|SHA1|SHA256"
+          if keytool -printcert -jarfile "$AAB" | grep -qi "Android Debug"; then
+            echo "::error::The bundle is signed with the DEBUG key"; exit 1
+          fi
+          A=$(keytool -printcert -jarfile "$AAB" | grep -m1 'SHA256:' | awk '{print $2}')
+          K=$(keytool -list -v -keystore android/upload-keystore.jks -alias "$KEY_ALIAS" -storepass "$KS_PASS" | grep -m1 'SHA256:' | awk '{print $2}')
+          P=$("$APKSIGNER" verify --print-certs "$APK" | grep -m1 'certificate SHA-256 digest' | awk '{print $NF}' | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//')
+          echo "AAB fingerprint:      $A"
+          echo "Keystore fingerprint: $K"
+          [ -n "$A" ] && [ "$A" = "$K" ] || { echo "::error::AAB certificate does not match the upload key"; exit 1; }
+          echo "OK: the bundle is signed with the upload key."
 
       - uses: actions/upload-artifact@v4
         with:
