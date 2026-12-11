@@ -58,7 +58,8 @@ jobs:
           python3 tool/apply_signing.py
 
       - name: Read app version
-        run: echo "APP_VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')" >> $GITHUB_ENV
+        run: |
+          echo "APP_VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')" >> $GITHUB_ENV
       - run: flutter pub get
       - name: App icon
         run: dart run flutter_launcher_icons
