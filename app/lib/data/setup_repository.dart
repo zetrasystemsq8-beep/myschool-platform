@@ -13,6 +13,14 @@ class SchoolRow {
     required this.isListed,
     this.city,
     this.state,
+    this.admins = 0,
+    this.teachers = 0,
+    this.parents = 0,
+    this.students = 0,
+    this.resultsWaiting = 0,
+    this.resultsShared = 0,
+    this.openReports = 0,
+    this.lastActivity,
   });
 
   final String id;
@@ -22,16 +30,93 @@ class SchoolRow {
   final bool isListed;
   final String? city;
   final String? state;
+  final int admins, teachers, parents, students, resultsWaiting, resultsShared, openReports;
+  final DateTime? lastActivity;
 
-  factory SchoolRow.fromMap(Map<String, dynamic> m) => SchoolRow(
-        id: m['id'] as String,
-        code: m['school_code'] as String,
-        name: m['name'] as String,
-        isActive: (m['is_active'] as bool?) ?? true,
-        isListed: (m['is_listed'] as bool?) ?? true,
-        city: m['city'] as String?,
-        state: m['state'] as String?,
+  factory SchoolRow.fromMap(Map<String, dynamic> m) {
+    int n(String k) => (m[k] as num?)?.toInt() ?? 0;
+    return SchoolRow(
+      id: (m['school_id'] ?? m['id']) as String,
+      code: m['school_code'] as String,
+      name: m['name'] as String,
+      isActive: (m['is_active'] as bool?) ?? true,
+      isListed: (m['is_listed'] as bool?) ?? true,
+      city: m['city'] as String?,
+      state: m['state'] as String?,
+      admins: n('admins'),
+      teachers: n('teachers'),
+      parents: n('parents'),
+      students: n('students'),
+      resultsWaiting: n('results_waiting'),
+      resultsShared: n('results_shared'),
+      openReports: n('open_reports'),
+      lastActivity: DateTime.tryParse((m['last_activity'] as String?) ?? '')?.toLocal(),
+    );
+  }
+}
+
+class ActivityRow {
+  const ActivityRow({required this.action, this.createdAt, this.actorRole});
+
+  final String action;
+  final DateTime? createdAt;
+  final String? actorRole;
+
+  factory ActivityRow.fromMap(Map<String, dynamic> m) => ActivityRow(
+        action: (m['action'] as String?) ?? '',
+        actorRole: m['actor_role'] as String?,
+        createdAt: DateTime.tryParse((m['created_at'] as String?) ?? '')?.toLocal(),
       );
+
+  /// Plain words for the actions the system records.
+  String get label {
+    const known = {
+      'result_sheet.submitted': 'Results sent for approval',
+      'result_sheet.approved': 'Results approved',
+      'result_sheet.published': 'Results shared with students and parents',
+      'result_sheet.unpublished': 'Results hidden again',
+      'result_sheet.returned': 'Results sent back to a teacher',
+      'result_item.created': 'Scores entered',
+      'result_item.updated': 'Scores changed',
+      'result_item.deleted': 'Scores removed',
+      'attendance.marked': 'Attendance taken',
+      'fee.charge_created': 'A fee was set',
+      'fee.payment_recorded': 'A payment was recorded',
+      'fee.payment_reversed': 'A payment was reversed',
+      'announcement.created': 'A notice was written',
+      'announcement.updated': 'A notice was changed',
+      'announcement.deleted': 'A notice was deleted',
+      'student.created': 'A student was added',
+      'student.updated': 'A student record changed',
+      'student.status_changed': 'A student\'s status changed',
+      'school_member.created': 'A person was added to the school',
+      'school_member.updated': 'A person\'s access changed',
+      'promotion.run': 'Students moved to the next school year',
+      'promotion.assignments_copied': 'Teachers kept for the new year',
+      'message.reported': 'A message was reported',
+      'message.report_resolved': 'A reported message was dealt with',
+      'message.user_muted': 'Someone was muted from messaging',
+      'message.user_unmuted': 'Someone was unmuted',
+      'message.thread_started': 'A parent-teacher conversation started',
+      'meeting.created': 'A meeting was scheduled',
+      'meeting.updated': 'A meeting was changed',
+      'school.updated': 'School profile changed',
+      'school.created': 'School created',
+      'school.status_changed': 'School switched on or off',
+      'account.provisioned': 'An account was created',
+      'account.password_reset': 'A password was reset',
+      'teaching_assignment.created': 'A teacher was given a class',
+      'teaching_assignment.deleted': 'A teacher lost a class',
+      'school_settings.updated': 'School settings changed',
+      'grading_scale.created': 'Grading scale changed',
+      'grading_scale.updated': 'Grading scale changed',
+      'grading_scale.deleted': 'Grading scale changed',
+    };
+    final hit = known[action];
+    if (hit != null) return hit;
+    final words = action.replaceAll('.', ' ').replaceAll('_', ' ');
+    return words.isEmpty ? 'Activity' : words[0].toUpperCase() + words.substring(1);
+  }
 }
 
 class SessionInfo {
@@ -125,12 +210,16 @@ class SetupRepository {
     return row?['is_platform_admin'] == true;
   }
 
+  /// Every school with summary figures (the database lets only a platform admin call this).
   Future<List<SchoolRow>> allSchools() async {
-    final rows = await _db
-        .from('schools')
-        .select('id, school_code, name, city, state, is_active, is_listed')
-        .order('name');
-    return rows.map(SchoolRow.fromMap).toList();
+    final rows = await _db.rpc('platform_overview');
+    return [for (final r in rows as List) SchoolRow.fromMap(Map<String, dynamic>.from(r as Map))];
+  }
+
+  /// What happened recently in one school: when, who (role only), and what. No names or details.
+  Future<List<ActivityRow>> schoolActivity(String schoolId) async {
+    final rows = await _db.rpc('platform_school_activity', params: {'p_school': schoolId, 'p_limit': 80});
+    return [for (final r in rows as List) ActivityRow.fromMap(Map<String, dynamic>.from(r as Map))];
   }
 
   Future<void> createSchool({

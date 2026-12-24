@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../widgets/brand_header.dart';
 
 import '../data/auth_repository.dart';
+import '../data/models.dart';
 import '../data/school_repository.dart';
 import '../data/setup_repository.dart';
 import '../theme/app_theme.dart';
@@ -11,6 +12,7 @@ import '../widgets/async_list.dart';
 import '../widgets/feedback.dart';
 import '../widgets/form_sheet.dart';
 import '../widgets/state_views.dart';
+import 'school_activity_screen.dart';
 
 final _codeRe = RegExp(r'^[A-Z0-9][A-Z0-9-]{2,19}$');
 final _emailRe = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
@@ -283,50 +285,174 @@ class _PlatformAdminScreenState extends State<PlatformAdminScreen> {
     );
   }
 
-  Widget _schools() {
+  Widget _schools() => _SchoolsView(
+        key: ValueKey(_listKey),
+        onNew: _newSchool,
+        onAddAdmin: _addAdmin,
+        onToggle: _toggle,
+      );
+}
+
+/// The platform admin's overview: totals, then every school with its figures. Tap a school for its recent activity.
+class _SchoolsView extends StatefulWidget {
+  const _SchoolsView({super.key, required this.onNew, required this.onAddAdmin, required this.onToggle});
+
+  final Future<bool?> Function() onNew;
+  final Future<void> Function(SchoolRow) onAddAdmin;
+  final Future<void> Function(SchoolRow, {bool? active, bool? listed}) onToggle;
+
+  @override
+  State<_SchoolsView> createState() => _SchoolsViewState();
+}
+
+class _SchoolsViewState extends State<_SchoolsView> {
+  List<SchoolRow> _rows = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final rows = await SetupRepository.instance.allSchools();
+      if (!mounted) return;
+      setState(() {
+        _rows = rows;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = friendlyError(e);
+        _loading = false;
+      });
+    }
+  }
+
+  Widget _stat(String label, String value, Color color) => Expanded(
+        child: Column(children: [
+          Text(value, style: TextStyle(color: color, fontSize: 22, fontWeight: FontWeight.bold)),
+          Text(label, style: Theme.of(context).textTheme.bodySmall, textAlign: TextAlign.center),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const LoadingView();
+    if (_error != null) {
+      return MessageView(icon: Icons.cloud_off_outlined, title: 'Could not load', message: _error!, onRetry: _load);
+    }
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    return AsyncList<SchoolRow>(
-      key: ValueKey(_listKey),
-      load: () => SetupRepository.instance.allSchools(),
-      emptyIcon: Icons.apartment_outlined,
-      emptyTitle: 'No schools yet',
-      emptyMessage: 'Create the first school, then add its administrator.',
-      addLabel: 'New school',
-      onAdd: _newSchool,
-      itemBuilder: (ctx, s, reload) => AppCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(
-              child: Text(s.name, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-            ),
-            PopupMenuButton<String>(
-              onSelected: (v) {
-                switch (v) {
-                  case 'admin':
-                    _addAdmin(s);
-                  case 'active':
-                    _toggle(s, active: !s.isActive);
-                  case 'listed':
-                    _toggle(s, listed: !s.isListed);
-                }
-              },
-              itemBuilder: (_) => [
-                const PopupMenuItem(value: 'admin', child: Text('Add school administrator')),
-                PopupMenuItem(value: 'active', child: Text(s.isActive ? 'Deactivate school' : 'Activate school')),
-                PopupMenuItem(value: 'listed', child: Text(s.isListed ? 'Hide from search' : 'Show in search')),
+    final active = _rows.where((r) => r.isActive).length;
+    final students = _rows.fold<int>(0, (s, r) => s + r.students);
+    final waiting = _rows.fold<int>(0, (s, r) => s + r.resultsWaiting);
+    final reports = _rows.fold<int>(0, (s, r) => s + r.openReports);
+
+    return Stack(children: [
+      Positioned.fill(
+        child: RefreshIndicator(
+          onRefresh: _load,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+            children: [
+              AppCard(
+                child: Row(children: [
+                  _stat('Schools active', '$active / ${_rows.length}', AppTheme.green),
+                  _stat('Students', '$students', cs.primary),
+                  _stat('Results waiting', '$waiting', waiting > 0 ? const Color(0xFFE07B00) : cs.onSurfaceVariant),
+                  _stat('Open reports', '$reports', reports > 0 ? cs.error : cs.onSurfaceVariant),
+                ]),
+              ),
+              const SizedBox(height: 6),
+              Text('Summary figures only. Student records and private messages stay private to each school.',
+                  style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              const SizedBox(height: 12),
+              if (_rows.isEmpty)
+                const MessageView(
+                  icon: Icons.apartment_outlined,
+                  title: 'No schools yet',
+                  message: 'Create the first school, then add its administrator.',
+                ),
+              for (final s in _rows) ...[
+                AppCard(
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => SchoolActivityScreen(schoolId: s.id, schoolName: s.name),
+                  )),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Expanded(
+                        child: Text(s.name, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                      ),
+                      PopupMenuButton<String>(
+                        onSelected: (v) async {
+                          switch (v) {
+                            case 'admin':
+                              await widget.onAddAdmin(s);
+                            case 'active':
+                              await widget.onToggle(s, active: !s.isActive);
+                              _load();
+                            case 'listed':
+                              await widget.onToggle(s, listed: !s.isListed);
+                              _load();
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(value: 'admin', child: Text('Add school administrator')),
+                          PopupMenuItem(value: 'active', child: Text(s.isActive ? 'Deactivate school' : 'Activate school')),
+                          PopupMenuItem(value: 'listed', child: Text(s.isListed ? 'Hide from search' : 'Show in search')),
+                        ],
+                      ),
+                    ]),
+                    Text(
+                      [s.code, if ((s.city ?? '').isNotEmpty) s.city!, if ((s.state ?? '').isNotEmpty) s.state!].join('  ·  '),
+                      style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 8, runSpacing: 6, children: [
+                      StatusPill(label: s.isActive ? 'Active' : 'Inactive', color: s.isActive ? AppTheme.green : cs.error),
+                      StatusPill(label: s.isListed ? 'In search' : 'Hidden', color: s.isListed ? AppTheme.gold : Colors.grey),
+                      if (s.openReports > 0) StatusPill(label: '${s.openReports} open report${s.openReports == 1 ? '' : 's'}', color: cs.error),
+                      if (s.admins == 0) StatusPill(label: 'No administrator', color: const Color(0xFFE07B00)),
+                    ]),
+                    const SizedBox(height: 10),
+                    Text('${s.students} students  ·  ${s.teachers} teachers  ·  ${s.parents} parents',
+                        style: theme.textTheme.bodyMedium),
+                    Text('Results: ${s.resultsWaiting} waiting for approval  ·  ${s.resultsShared} shared',
+                        style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                    Text(
+                      s.lastActivity == null
+                          ? 'No activity yet'
+                          : 'Last activity: ${formatDate(s.lastActivity)} ${formatTime(s.lastActivity)}',
+                      style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ]),
+                ),
+                const SizedBox(height: 10),
               ],
-            ),
-          ]),
-          Text([s.code, if ((s.city ?? '').isNotEmpty) s.city!, if ((s.state ?? '').isNotEmpty) s.state!].join('  ·  '),
-              style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, children: [
-            StatusPill(label: s.isActive ? 'Active' : 'Inactive', color: s.isActive ? AppTheme.green : cs.error),
-            StatusPill(label: s.isListed ? 'In search' : 'Hidden', color: s.isListed ? AppTheme.gold : Colors.grey),
-          ]),
-        ]),
+            ],
+          ),
+        ),
       ),
-    );
+      Positioned(
+        right: 16,
+        bottom: 16,
+        child: FloatingActionButton.extended(
+          onPressed: () async {
+            if (await widget.onNew() == true) _load();
+          },
+          icon: const Icon(Icons.add),
+          label: const Text('New school'),
+        ),
+      ),
+    ]);
   }
 }

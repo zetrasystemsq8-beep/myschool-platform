@@ -79,7 +79,7 @@ class MessagingRepository {
   Future<List<BlockedUser>> blocked(String schoolId) async {
     final rows = await _db
         .from('message_blocks')
-        .select('user_id, reason, profiles(full_name)')
+        .select('user_id, reason, profiles!user_id(full_name)')
         .eq('school_id', schoolId);
     return rows.map(BlockedUser.fromMap).toList();
   }
