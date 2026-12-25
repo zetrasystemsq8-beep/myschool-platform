@@ -22,6 +22,6 @@ class AppConfig {
   /// Shown in the Privacy screen. Replace with your real details before publishing
   /// (the launch checklist has a one-line command for this).
   static const supportEmail = 'zetraworld0@gmail.com';
-  static const policyUrl = 'https://zetrasystemsq8-beep.github.io/myschool-platform/privacy.html';
-  static const termsUrl = 'https://zetrasystemsq8-beep.github.io/myschool-platform/terms.html';
+  static const policyUrl = 'https://myschool-platform-site.vercel.app/privacy.html';
+  static const termsUrl = 'https://myschool-platform-site.vercel.app/terms.html';
 }
