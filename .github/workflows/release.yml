@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   release:
@@ -107,3 +107,16 @@ jobs:
           path: |
             app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
             app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+
+      - name: Publish the APKs to the website
+        working-directory: .
+        run: |
+          mkdir -p site/downloads
+          cp app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk site/downloads/MySchool.apk
+          cp app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk site/downloads/MySchool-older-phone.apk
+          git config user.name "release-bot"
+          git config user.email "release-bot@users.noreply.github.com"
+          git add -f site/downloads
+          git commit -m "release: publish MySchool $APP_VERSION (build ${{ github.run_number }})" || echo "nothing new to publish"
+          git pull --rebase origin main
+          git push origin HEAD:main
